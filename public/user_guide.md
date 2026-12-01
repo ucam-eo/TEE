@@ -952,8 +952,9 @@ K-fold's own random shuffling has no notion of location at all — see [K-fold i
 
 - **Off by default**, same reasoning as Group by Field below — it changes every reported k-fold score, usually downward.
 - **K-fold only** — the learning curve already has its own geographic split, [Spatial Train/Test Split](#spatial-train-test-split-optional).
-- **Takes precedence over Group by Field** if both are ticked (a status message in the progress log says so) — only one grouping can drive a single split, and a geographic split is the stronger check of the two here.
-- **Falls back to plain k-fold, with a status message,** if your points are too tightly clustered to form *k* distinct geographic blocks (try a smaller *k*), or if this run hit the on-disk result cache without coordinates (re-run once to regenerate it).
+- **Don't tick it together with Group by Field.** Only one grouping can drive a single split, so asking for both [stops the run](#when-a-setting-cannot-be-applied-the-run-stops); untick one.
+- **Never falls back to plain k-fold.** If your points are too tightly clustered to form *k* distinct geographic blocks, the run stops and tells you (try a smaller *k*). It does the same if you have also ticked a Spatial MLP model, whose neighbourhood points can't be grouped by location; untick Spatial MLP for a spatial k-fold.
+- **Regression works too.** Spatial k-fold applies to a continuous target (it uses scikit-learn's `GroupKFold`), unlike Group by Field.
 
 ### Group by Field (avoiding within-field leakage)
 
@@ -963,10 +964,29 @@ Tick **Group by field (no leakage)**, next to the evaluation method, to fix this
 
 - **Off by default.** This is a real change to what your score means, and it usually goes down — so it's your choice to opt in, not a silent change to numbers you've already recorded.
 - **Classification only** — not yet available for regression.
-- **Ignored when a test set is already fixed** some other way — a [Spatial Train/Test Split](#spatial-train-test-split-optional), different [train/test years](#train-test-years-optional), or a [separate test file](#separate-test-file-optional) all already guarantee no field crosses the split, so Group by Field has nothing to add there (a status message in the progress log says so if you tick it anyway).
-- **Not available right after a config upload that hits the result cache** — re-run the evaluation once to regenerate it, then the option works normally.
+- **Not combinable with a test set fixed some other way** — a [Spatial Train/Test Split](#spatial-train-test-split-optional), different [train/test years](#train-test-years-optional), a [separate test file](#separate-test-file-optional), [Spatial k-fold](#spatial-k-fold-a-geographic-split) or the [Area-Stratified Split](#area-stratified-split-30-per-class-optional). Ticking it with any of those [stops the run](#when-a-setting-cannot-be-applied-the-run-stops) with a message saying which; untick one of the two.
+- If the run can't find which field each pixel came from (e.g. right after a config upload that hits the result cache), it stops and asks you to re-run, rather than quietly running without grouping.
 
 If your F1/R² drops noticeably when you turn this on, that's the more honest number, not a bug — it means the un-grouped score was benefiting from the model recognizing fields it had already partly seen.
+
+### When a setting cannot be applied (the run stops)
+
+If you ask for a split setting — Spatial k-fold, Group by Field, the Area-Stratified Split, a different test year or a separate test file — and the run can't apply it, **the run stops with an error** before producing any score. The message names the setting and the reason, for example *"Run stopped: you asked for Spatial k-fold, but this run can't apply it. Spatial k-fold ignored — only 3 distinct spatial blocks for k=5 folds (points too clustered); try a smaller k."* Change the setting and run again.
+
+Asking for two settings that can't both drive the same split (e.g. Spatial k-fold *and* Group by Field) stops the run in the same way.
+
+This is deliberate: earlier versions carried on with a different split and only mentioned it in a passing status line, so a run's scores could look as though they came from the split you asked for when they didn't. (Requires a compute server running tessera-eval 1.19.0 or later.)
+
+**Checking what a run actually did.** **Export Results** saves a JSON file that records:
+
+| Field | What it tells you |
+|-------|-------------------|
+| `split_applied` | The split the server actually used: `spatial_kfold`, `group_by_field`, `area_stratified_split`, `spatial_split`, `year_split`, `file_split`, or `random` (plain shuffled k-fold / random learning-curve split). |
+| `settings_requested` | What the run was asked to do (evaluation mode, Spatial k-fold, Group by Field, years, test file, …). |
+| `tessera_eval_version` | The version of tessera-eval on the compute server that ran it. If this is missing, your compute server is older than 1.19.0 — update it. |
+| `warnings` | Any other warnings shown under the Done line. |
+
+For a paper, quote `split_applied` from the exported file rather than the checkboxes you remember ticking.
 
 ### Area-Stratified Split (30% per class, optional)
 
@@ -995,10 +1015,10 @@ Tick **Area-stratified split (30% train / class)**, next to Group by Field, to u
   specifically want the paper's exact split rule reproduced, not to chase a higher number.
 - **Classification only, learning curve only** — a per-class area quota has no meaning for
   a continuous regression target, and k-fold makes its own folds.
-- **Takes precedence** over Group by Field, Spatial k-fold, a drawn Spatial Train/Test
-  Split, different train/test years, and a separate test file — only one fixed test set can
-  drive a single run, and a status message in the progress log says so whenever more than
-  one of these is set at once.
+- **Not combinable** with Group by Field, Spatial k-fold, a drawn Spatial Train/Test
+  Split, different train/test years, or a separate test file — only one fixed test set can
+  drive a single run, so setting more than one [stops the run](#when-a-setting-cannot-be-applied-the-run-stops)
+  with a message saying which to drop.
 - **The 10% "val" share is computed but not otherwise used** — TEE's learning curve has no
   top-level validation step of its own (`deep_mlp` still does its own internal held-out
   split for checkpoint selection, from whichever training percentage it's handed), so those

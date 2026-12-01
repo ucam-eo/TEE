@@ -901,6 +901,10 @@ function handleStreamEvent(ev) {
             // actually used, and any setting it had to ignore.
             split_applied: _appliedSplit(ev),
             warnings: _runWarnings,
+            // tessera-eval 1.19+: what the run was asked to do, and which
+            // version ran it -- so split_applied can be checked against it.
+            settings_requested: ev.settings_requested || null,
+            tessera_eval_version: ev.tessera_eval_version || null,
         };
         ev.classifiers.forEach(name => {
             // _x: the actual "% of labelled pixels used for training" value
@@ -2530,6 +2534,11 @@ async function runLargeAreaEvaluation() {
     if (backBtn) { backBtn.disabled = true; backBtn.style.opacity = '0.4'; }
 
     lastChartData = null;
+    // Also forget the previous run's exportable results: otherwise a run
+    // that stops early (e.g. a split setting it can't apply, tessera-eval
+    // 1.19+) or fails leaves Export Results handing out the *previous*
+    // run's numbers under a new timestamp.
+    lastEvalData = null;
     currentLargeAreaTask = null;
     _runWarnings = [];
     if (valChart) { valChart.destroy(); valChart = null; }
