@@ -385,7 +385,31 @@ function taskForCreateMap() {
     return o !== 'auto' ? o : (currentLargeAreaTask || null);
 }
 
+// Deep MLP is classification-only (tessera-eval has no Deep MLP regressor;
+// since 1.18.3 the server drops it from a regression run with a status
+// message). Grey it out whenever the task is known to be regression -- forced,
+// or auto-detected on the last run -- so it isn't ticked expecting an R².
+// Before the first auto-detected run the task isn't known yet; the server-side
+// drop covers that case.
+function syncDeepMlpForTask() {
+    const cb = document.querySelector('.val-clf-header input[value="deep_mlp"]');
+    if (!cb) return;
+    const isReg = taskForCreateMap() === 'regression';
+    cb.disabled = isReg;
+    if (isReg && cb.checked) {
+        cb.checked = false;
+        // bubbles to .val-classifiers so the Map model dropdown drops it too
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const header = cb.closest('.val-clf-header');
+    if (header) {
+        header.style.opacity = isReg ? '0.5' : '';
+        header.title = isReg ? 'Deep MLP is classification-only — not available for regression. Use MLP.' : '';
+    }
+}
+
 function updateTaskDetectedLabel() {
+    syncDeepMlpForTask();
     const hint = document.getElementById('val-task-detected');
     if (!hint) return;
     const override = getTaskOverride();

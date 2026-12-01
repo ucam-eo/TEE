@@ -689,7 +689,7 @@ TEE offers several classifiers with different strengths. If you're not sure whic
 | **Random Forest** | Pixel | Reliable workhorse — strong performance at all training sizes. |
 | **XGBoost** | Pixel | Often the most accurate pixel classifier. Slightly slower to train. |
 | **MLP** | Pixel | Neural network — needs more data to converge but can capture complex patterns. |
-| **Deep MLP (BatchNorm)** | Pixel | Larger neural network (BatchNorm + Dropout + AdamW), generally more accurate than MLP given enough training data, but slower and requires PyTorch. |
+| **Deep MLP (BatchNorm)** | Pixel | Larger neural network (BatchNorm + Dropout + AdamW), generally more accurate than MLP given enough training data, but slower and requires PyTorch. **Classification only** — see [Regression](#regression). |
 | **Spatial MLP (3×3)** | Neighbourhood | Like MLP but uses a 3×3 pixel neighbourhood, capturing local spatial context. |
 | **Spatial MLP (5×5)** | Neighbourhood | Uses a wider 5×5 neighbourhood for more spatial context. |
 | **U-Net** | Patch-based | Deep learning model that processes 256×256 image patches. Best accuracy for spatially complex habitats. Requires PyTorch; benefits greatly from a GPU. |
@@ -697,6 +697,8 @@ TEE offers several classifiers with different strengths. If you're not sure whic
 **Pixel classifiers** (k-NN, Random Forest, XGBoost, MLP, Deep MLP) look at each pixel independently. They're fast and memory-efficient, even for country-scale datasets.
 
 **Deep MLP** is a heavier alternative to MLP: the same hidden-layer idea, but each layer adds batch normalization and dropout, trained with AdamW and (internally) checkpointed against a held-out validation split rather than just keeping the final epoch's weights. It needs PyTorch (see the [PyTorch note](#compute-server-setup) in Compute Server Setup) and more training data than plain MLP to show its advantage — on a small evaluation it may only edge out MLP slightly, or not at all; it's worth trying at larger training-data sizes and comparing the two on your own learning curve rather than assuming it wins.
+
+**Deep MLP is classification-only.** There is no Deep MLP regressor. Once TEE knows the task is regression (forced, or auto-detected on a previous run), the checkbox is greyed out; if it is ticked anyway, the run skips it with a status message in the progress log. Use MLP for a neural-network regressor.
 
 **Spatial classifiers** (Spatial MLP, U-Net) consider each pixel together with its neighbours, so they can learn patterns like "grassland next to woodland edge". They need to download actual satellite embedding tiles from GeoTessera, which takes longer, but can achieve higher accuracy for classes where spatial context matters. They are automatically skipped (with a note in the progress log) whenever the test set is a separate region or a separate year — see [Spatial Train/Test Split](#spatial-train-test-split-optional) and [Train/Test Years](#train-test-years-optional).
 
@@ -1148,6 +1150,8 @@ with rasterio.open("map_1.tif") as src:
 ### Regression
 
 If the field you select contains continuous numeric values (e.g., biomass, carbon, canopy height) rather than class names, TEE automatically switches to **regression mode** (or you can [force it](#task-type-classification-vs-regression) for a coarsely-binned field). Instead of F1 scores and confusion matrices, it shows **R²** (how much variance is explained), **RMSE** (root mean squared error), and **MAE** (mean absolute error).
+
+**Which models support regression:** k-NN, Random Forest, XGBoost, MLP and Spatial MLP each have a regression version. **Deep MLP does not**: it is classification-only, so a regression run skips it with a status message ("Deep MLP skipped — it is classification-only…"), and Create Map rejects it for a regression field.
 
 The metrics table also has an **Outside range** column: the share of test predictions that fell beyond the span of the training targets. Random forest and k-NN can't produce values outside that span (they average stored targets); MLP and XGBoost can, and a high percentage here is a sign the model is extrapolating into territory your ground truth never covered. The evaluation scores themselves are left unclamped — only [Create Map](#create-map-geotiff-generation) clamps its raster.
 
