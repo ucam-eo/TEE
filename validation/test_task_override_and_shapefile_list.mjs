@@ -46,10 +46,15 @@ const { document, window } = parseHTML(
     '<option value="regression">regression</option>' +
     '</select>' +
     '<div id="val-task-detected"></div>' +
+    '<div class="val-classifiers"><div class="val-clf-block"><label class="val-clf-header">' +
+    '<input type="checkbox" value="deep_mlp" id="deep-mlp-cb"><span>Deep MLP</span></label></div></div>' +
     '</body></html>'
 );
 global.document = document;
 global.window = window;
+// evaluation.js dispatches `new Event('change', ...)`; it must be linkedom's
+// Event, not Node's built-in one, or linkedom's dispatch rejects it.
+global.Event = window.Event;
 
 let fetchImpl = async () => { throw new Error('no fetch stub set'); };
 global.fetch = (...a) => fetchImpl(...a);
@@ -61,6 +66,7 @@ const factory = new Function(
     [
         extract('getTaskOverride'),
         extract('taskForCreateMap'),
+        extract('syncDeepMlpForTask'),
         extract('updateTaskDetectedLabel'),
         extract('_renderShapefileList'),
         extract('refreshShapefileList'),
@@ -103,6 +109,30 @@ ok(/Auto-detected as regression/.test(hint.textContent), 'auto + last run -> sho
 globalThis.__setTask(null);
 api.updateTaskDetectedLabel();
 ok(/more than 20 distinct values/.test(hint.textContent), 'auto + no run -> generic guidance');
+
+// --- syncDeepMlpForTask (via updateTaskDetectedLabel) ----------------
+// Deep MLP is classification-only (tessera-eval 1.18.3): greyed out and
+// unticked whenever the task is known to be regression.
+const deepCb = document.getElementById('deep-mlp-cb');
+let changeEvents = 0;
+document.querySelector('.val-classifiers').addEventListener('change', () => { changeEvents++; });
+deepCb.checked = true;
+setOverride('regression');
+api.updateTaskDetectedLabel();
+ok(deepCb.disabled === true, 'forced regression -> Deep MLP disabled');
+ok(deepCb.checked === false, 'forced regression -> Deep MLP unticked');
+ok(changeEvents === 1, 'unticking fires a bubbling change (Map model dropdown refreshes)');
+setOverride('classification');
+api.updateTaskDetectedLabel();
+ok(deepCb.disabled === false, 'classification -> Deep MLP enabled again');
+setOverride('auto');
+globalThis.__setTask(null);
+api.updateTaskDetectedLabel();
+ok(deepCb.disabled === false, 'auto + task not yet known -> Deep MLP left enabled');
+globalThis.__setTask('regression');
+api.updateTaskDetectedLabel();
+ok(deepCb.disabled === true, 'auto + last run detected regression -> Deep MLP disabled');
+globalThis.__setTask(null);
 
 // --- refreshShapefileList: normal ----------------------------------
 fetchImpl = async () => ({

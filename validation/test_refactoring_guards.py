@@ -338,9 +338,13 @@ class TestModuleIntegrity:
             pytest.skip("public/js/ not yet created (pre-extraction)")
         for js_file in sorted(JS_DIR.glob("*.js")):
             code = js_file.read_text()
+            # Code goes in on stdin, not as an `-e` argument: Linux caps a
+            # single argv string at 128 KiB (MAX_ARG_STRLEN), which
+            # evaluation.js exceeds -- "Argument list too long" on CI,
+            # though macOS's larger limit hid it locally.
             result = subprocess.run(
-                ["node", "--input-type=module", "-e", code],
-                capture_output=True, text=True, timeout=10,
+                ["node", "--input-type=module"],
+                input=code, capture_output=True, text=True, timeout=10,
             )
             # We only check parse errors, not runtime errors.
             # Node exits 1 on SyntaxError but also on ReferenceError at top level.
