@@ -1,0 +1,50 @@
+name: CI
+
+# Runs TEE's test suites on every push to main and every pull request:
+#   validation/  -- front-end guards: Python tests plus the validation/*.mjs
+#                   node tests (each .mjs is run by a pytest wrapper, so a
+#                   failing .mjs fails pytest), using linkedom from package.json
+#   tests/       -- Django/backend tests
+# tests/test_upload_proxy.py needs live Django + tee-compute servers and a
+# shapefile that isn't in git, so it skips itself here.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Python dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Install node dependencies (linkedom)
+        run: npm ci
+
+      - name: Run tests
+        run: pytest -q validation/ tests/
